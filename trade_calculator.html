@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕入れ回収トレード計算機 | Kurimone</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=DM+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg:       #0d0f14;
+  --surface:  #151821;
+  --surface2: #1c2030;
+  --border:   rgba(255,255,255,0.07);
+  --text:     #e2e8f0;
+  --text2:    #8892a4;
+  --text3:    #4a5568;
+  --orange:   #e8713c;
+  --orange2:  #f0924a;
+  --green:    #2dd4a0;
+  --yellow:   #f5c842;
+  --blue:     #4a90d9;
+  --mono:     'DM Mono', monospace;
+  --sans:     'Noto Sans JP', sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 32px 16px 60px;
+  line-height: 1.6;
+}
+
+/* ノイズテクスチャ背景 */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 0;
+}
+
+.container {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 560px;
+}
+
+/* ヘッダー */
+.header {
+  text-align: center;
+  margin-bottom: 40px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+}
+.header::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 60px;
+  height: 2px;
+  background: var(--orange);
+}
+.header-badge {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.2em;
+  color: var(--orange);
+  background: rgba(232,113,60,0.1);
+  border: 1px solid rgba(232,113,60,0.25);
+  padding: 4px 12px;
+  border-radius: 20px;
+  margin-bottom: 14px;
+}
+.header h1 {
+  font-size: 1.45rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: var(--text);
+}
+.header-sub {
+  font-size: 0.78rem;
+  color: var(--text3);
+  margin-top: 6px;
+  font-family: var(--mono);
+  letter-spacing: 0.08em;
+}
+
+/* セクション */
+.section {
+  margin-bottom: 36px;
+}
+.section-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.section-num {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--orange);
+  background: rgba(232,113,60,0.12);
+  border: 1px solid rgba(232,113,60,0.2);
+  padding: 2px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.1em;
+}
+.section-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.05em;
+}
+
+/* 入力グリッド */
+.input-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.input-group { display: flex; flex-direction: column; gap: 6px; }
+.input-label {
+  font-size: 0.75rem;
+  color: var(--text2);
+  font-weight: 500;
+  letter-spacing: 0.05em;
+}
+.input-wrap { position: relative; }
+.input-wrap input,
+.input-wrap select {
+  width: 100%;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 1rem;
+  padding: 10px 14px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  appearance: none;
+}
+.input-wrap input:focus,
+.input-wrap select:focus {
+  border-color: rgba(232,113,60,0.5);
+  box-shadow: 0 0 0 3px rgba(232,113,60,0.08);
+}
+.input-wrap select {
+  cursor: pointer;
+  padding-right: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238892a4' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+
+/* 仕切り線 */
+.divider {
+  height: 1px;
+  background: var(--border);
+  margin: 20px 0;
+}
+
+/* 結果カード */
+.result-card {
+  border-radius: 12px;
+  padding: 20px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  transition: transform 0.2s;
+  position: relative;
+  overflow: hidden;
+}
+.result-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.04;
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    rgba(255,255,255,0.3) 4px,
+    rgba(255,255,255,0.3) 5px
+  );
+}
+.result-card:hover { transform: translateY(-1px); }
+
+.card-ru {
+  background: linear-gradient(135deg, #1a1e2e 0%, #0f1118 100%);
+  border: 1px solid rgba(245,200,66,0.2);
+}
+.card-lot {
+  background: linear-gradient(135deg, #0f2420 0%, #091912 100%);
+  border: 1px solid rgba(45,212,160,0.2);
+}
+.card-ev {
+  background: linear-gradient(135deg, #1a1e2e 0%, #0f1118 100%);
+  border: 1px solid rgba(245,200,66,0.2);
+}
+
+.result-left { flex: 1; min-width: 0; }
+.result-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  font-weight: 600;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.result-sublabel {
+  font-size: 0.7rem;
+  color: var(--text3);
+  line-height: 1.4;
+}
+.result-right { flex-shrink: 0; text-align: right; }
+.result-val {
+  font-family: var(--mono);
+  font-size: 2rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.result-unit {
+  font-size: 0.8rem;
+  margin-left: 4px;
+  opacity: 0.7;
+}
+
+.color-yellow  { color: var(--yellow); }
+.color-green   { color: var(--green); }
+.color-orange  { color: var(--orange2); }
+
+/* 2カラム結果カード */
+.result-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 0;
+}
+.result-row .result-card {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-height: 90px;
+}
+.result-row .result-right { text-align: left; }
+.result-row .result-val { font-size: 1.6rem; }
+
+/* 注記ボックス */
+.note-box {
+  background: rgba(245,200,66,0.05);
+  border: 1px solid rgba(245,200,66,0.15);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 0.78rem;
+  color: var(--text2);
+  line-height: 1.7;
+}
+.note-box strong {
+  color: var(--yellow);
+  font-weight: 600;
+}
+
+/* 数式メモ */
+.formula-bar {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--text3);
+  letter-spacing: 0.05em;
+  margin-bottom: 16px;
+}
+.formula-bar span { color: var(--orange); }
+
+/* フッター */
+.footer {
+  text-align: center;
+  padding-top: 28px;
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+}
+.footer-brand {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text2);
+  letter-spacing: 0.1em;
+}
+.footer-tag {
+  font-size: 0.72rem;
+  color: var(--text3);
+  margin-top: 4px;
+  font-family: var(--mono);
+}
+
+/* アニメーション */
+.result-val { transition: color 0.3s; }
+@keyframes flash {
+  0%   { opacity: 1; }
+  30%  { opacity: 0.4; }
+  100% { opacity: 1; }
+}
+.flash { animation: flash 0.25s ease; }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <!-- ヘッダー -->
+  <header class="header">
+    <div class="header-badge">KURIMONE TRADING TOOL</div>
+    <h1>仕入れ回収トレード計算機</h1>
+    <p class="header-sub">負け方をデザインする</p>
+  </header>
+
+  <!-- セクション1：リスク管理 -->
+  <section class="section">
+    <div class="section-header">
+      <span class="section-num">01</span>
+      <span class="section-title">リスク管理</span>
+    </div>
+
+    <div class="formula-bar">
+      適正枚数 ＝ <span>RU</span> ÷ 倍率 ÷ 可変ストップ幅
+    </div>
+
+    <div class="input-grid">
+      <div class="input-group">
+        <label class="input-label">証拠金（円）</label>
+        <div class="input-wrap">
+          <input type="number" id="capital" value="1000000" oninput="updateAll()">
+        </div>
+      </div>
+      <div class="input-group">
+        <label class="input-label">許容リスク（%）</label>
+        <div class="input-wrap">
+          <input type="number" id="riskPct" value="1" step="0.1" oninput="updateAll()">
+        </div>
+      </div>
+    </div>
+
+    <!-- RU結果 -->
+    <div class="result-card card-ru" style="margin-bottom:12px;">
+      <div class="result-left">
+        <div class="result-label color-yellow">リスク単位（RU）</div>
+        <div class="result-sublabel">今回の総仕入れ枠</div>
+      </div>
+      <div class="result-right">
+        <span class="result-val color-yellow" id="ruVal">10,000</span><span class="result-unit color-yellow">円</span>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="input-grid">
+      <div class="input-group">
+        <label class="input-label">取引種別</label>
+        <div class="input-wrap">
+          <select id="multiplier" onchange="updateAll()">
+            <option value="10">日経マイクロ（10倍）</option>
+            <option value="100" selected>日経ミニ（100倍）</option>
+          </select>
+        </div>
+      </div>
+      <div class="input-group">
+        <label class="input-label">可変ストップ幅（円）</label>
+        <div class="input-wrap">
+          <input type="number" id="stopWidthInput" value="100" oninput="updateAll()">
+        </div>
+      </div>
+    </div>
+
+    <!-- 適正枚数：2カラム -->
+    <div class="result-row">
+      <div class="result-card card-lot">
+        <div class="result-label color-green" style="font-size:0.68rem;">適正枚数 — ミニ</div>
+        <div class="result-right">
+          <span class="result-val color-green" id="lotMini">0</span><span class="result-unit color-green">枚</span>
+        </div>
+      </div>
+      <div class="result-card card-lot">
+        <div class="result-label color-green" style="font-size:0.68rem;">適正枚数 — マイクロ</div>
+        <div class="result-right">
+          <span class="result-val color-green" id="lotMicro">0</span><span class="result-unit color-green">枚</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- セクション2：期待値 -->
+  <section class="section">
+    <div class="section-header">
+      <span class="section-num">02</span>
+      <span class="section-title">期待値シミュレーション</span>
+    </div>
+
+    <div class="formula-bar">
+      期待値 ＝ <span>RU</span> × { 勝率 × RR − (1 − 勝率) }
+    </div>
+
+    <div class="input-grid">
+      <div class="input-group">
+        <label class="input-label">RR実績（加重利幅÷ストップ幅）</label>
+        <div class="input-wrap">
+          <input type="number" id="targetRR" value="2.0" step="0.1" oninput="updateAll()">
+        </div>
+      </div>
+      <div class="input-group">
+        <label class="input-label">勝率実績（%）</label>
+        <div class="input-wrap">
+          <input type="number" id="winRate" value="40" oninput="updateAll()">
+        </div>
+      </div>
+    </div>
+
+    <!-- 期待収益結果 -->
+    <div class="result-card card-ev">
+      <div class="result-left">
+        <div class="result-label color-yellow">1トレードあたりの期待収益</div>
+        <div class="result-sublabel" id="evSubLabel">勝率 40% × RR 2.0 の場合</div>
+      </div>
+      <div class="result-right">
+        <span class="result-val color-yellow" id="expVal">2,000</span><span class="result-unit color-yellow">円</span>
+      </div>
+    </div>
+
+    <div style="height:14px;"></div>
+
+    <div class="note-box">
+      <strong>加重利幅とは：</strong><br>
+      分割決済を含めた「平均利幅」のことです。<br>
+      （例）1枚を +150円、もう1枚を +60円で決済した場合、<br>
+      加重利幅 ＝ (150 + 60) ÷ 2 ＝ <strong>105円</strong>
+    </div>
+  </section>
+
+  <!-- フッター -->
+  <footer class="footer">
+    <div class="footer-brand">KURIMONE</div>
+    <div class="footer-tag">© 2026 — 負け方をデザインする</div>
+  </footer>
+
+</div>
+
+<script>
+function flash(el) {
+  el.classList.remove('flash');
+  void el.offsetWidth;
+  el.classList.add('flash');
+}
+
+function updateAll() {
+  const capital  = parseFloat(document.getElementById('capital').value) || 0;
+  const riskPct  = parseFloat(document.getElementById('riskPct').value) || 0;
+  const ru       = capital * (riskPct / 100);
+  const stopW    = parseFloat(document.getElementById('stopWidthInput').value) || 0;
+
+  const ruEl = document.getElementById('ruVal');
+  ruEl.innerText = Math.floor(ru).toLocaleString();
+  flash(ruEl);
+
+  // ミニ・マイクロ両方計算
+  const lotMini  = stopW > 0 ? Math.floor(ru / 100 / stopW) : 0;
+  const lotMicro = stopW > 0 ? Math.floor(ru / 10  / stopW) : 0;
+  const miniEl   = document.getElementById('lotMini');
+  const microEl  = document.getElementById('lotMicro');
+  miniEl.innerText  = lotMini;
+  microEl.innerText = lotMicro;
+  flash(miniEl); flash(microEl);
+
+  const rr      = parseFloat(document.getElementById('targetRR').value) || 0;
+  const winRate = (parseFloat(document.getElementById('winRate').value) || 0) / 100;
+  const ev      = ru * (winRate * rr - (1 - winRate));
+  const evEl    = document.getElementById('expVal');
+  evEl.innerText = Math.floor(ev).toLocaleString();
+  evEl.style.color = ev >= 0 ? 'var(--yellow)' : '#e05252';
+  flash(evEl);
+
+  document.getElementById('evSubLabel').innerText =
+    `勝率 ${Math.round(winRate*100)}% × RR ${rr.toFixed(1)} の場合`;
+}
+
+window.onload = updateAll;
+</script>
+</body>
+</html>
